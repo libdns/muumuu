@@ -1009,17 +1009,24 @@ func TestBuildUserAgent(t *testing.T) {
 			Deps: []*debug.Module{{Path: "github.com/libdns/libdns", Version: "v1.1.1"}, {Path: modulePath, Version: version}},
 		}
 	}
+	replaced := func(version string) *debug.BuildInfo {
+		info := dep("v1.2.3")
+		info.Deps[1].Replace = &debug.Module{Path: "example.com/fork", Version: version}
+		return info
+	}
 	for name, c := range map[string]struct {
 		info *debug.BuildInfo
 		ok   bool
 		want string
 	}{
-		"dependency":       {dep("v1.2.3"), true, "libdns-muumuu/v1.2.3" + goVer},
-		"devel":            {dep("(devel)"), true, "libdns-muumuu" + goVer},
-		"main module":      {&debug.BuildInfo{Main: debug.Module{Path: modulePath, Version: "v0.4.0"}}, true, "libdns-muumuu/v0.4.0" + goVer},
-		"main in devel":    {&debug.BuildInfo{Main: debug.Module{Path: modulePath, Version: "(devel)"}}, true, "libdns-muumuu" + goVer},
-		"not a dependency": {&debug.BuildInfo{Main: debug.Module{Path: "example.com/app", Version: "v9.9.9"}}, true, "libdns-muumuu" + goVer},
-		"no build info":    {nil, false, "libdns-muumuu" + goVer},
+		"dependency":           {dep("v1.2.3"), true, "libdns-muumuu/v1.2.3" + goVer},
+		"replaced by a module": {replaced("v1.5.0"), true, "libdns-muumuu/v1.5.0" + goVer},
+		"replaced by a path":   {replaced(""), true, "libdns-muumuu" + goVer},
+		"devel":                {dep("(devel)"), true, "libdns-muumuu" + goVer},
+		"main module":          {&debug.BuildInfo{Main: debug.Module{Path: modulePath, Version: "v0.4.0"}}, true, "libdns-muumuu/v0.4.0" + goVer},
+		"main in devel":        {&debug.BuildInfo{Main: debug.Module{Path: modulePath, Version: "(devel)"}}, true, "libdns-muumuu" + goVer},
+		"not a dependency":     {&debug.BuildInfo{Main: debug.Module{Path: "example.com/app", Version: "v9.9.9"}}, true, "libdns-muumuu" + goVer},
+		"no build info":        {nil, false, "libdns-muumuu" + goVer},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := buildUserAgent(c.info, c.ok); got != c.want {

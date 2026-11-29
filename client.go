@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -143,7 +144,8 @@ type envelope[T any] struct {
 
 // do sends a request to the base URL joined with the path elements elem and
 // decodes the JSON response into out. A nil out discards the body (for 204
-// responses). The elements are escaped by url.URL.JoinPath as needed.
+// responses). JoinPath treats the elements as already escaped, so the caller
+// passes elements escaped with url.PathEscape.
 func (c *client) do(ctx context.Context, method string, elem []string, query url.Values, body, out any) error {
 	u := c.baseURL.JoinPath(elem...)
 	u.RawQuery = query.Encode()
@@ -217,8 +219,12 @@ func (c *client) getDomains(ctx context.Context, fqdn string, page, size int) ([
 
 // getDNSRecords lists the records of a domain (GET /me/domains/{id}/dns-records).
 func (c *client) getDNSRecords(ctx context.Context, domainID string, page, size int) ([]dnsRecord, pageMeta, error) {
+	path, err := recordsPath(domainID)
+	if err != nil {
+		return nil, pageMeta{}, err
+	}
 	var r envelope[[]dnsRecord]
-	if err := c.do(ctx, http.MethodGet, recordsPath(domainID), pageQuery(page, size), nil, &r); err != nil {
+	if err := c.do(ctx, http.MethodGet, path, pageQuery(page, size), nil, &r); err != nil {
 		return nil, pageMeta{}, err
 	}
 	return r.Data, r.meta(), nil
@@ -226,8 +232,12 @@ func (c *client) getDNSRecords(ctx context.Context, domainID string, page, size 
 
 // createDNSRecord creates a record (POST /me/domains/{id}/dns-records).
 func (c *client) createDNSRecord(ctx context.Context, domainID string, in createRecordInput) (*dnsRecord, error) {
+	path, err := recordsPath(domainID)
+	if err != nil {
+		return nil, err
+	}
 	var r envelope[dnsRecord]
-	if err := c.do(ctx, http.MethodPost, recordsPath(domainID), nil, in, &r); err != nil {
+	if err := c.do(ctx, http.MethodPost, path, nil, in, &r); err != nil {
 		return nil, err
 	}
 	return &r.Data, nil
@@ -235,8 +245,12 @@ func (c *client) createDNSRecord(ctx context.Context, domainID string, in create
 
 // updateDNSRecord updates a record (PATCH /me/domains/{id}/dns-records/{record-id}).
 func (c *client) updateDNSRecord(ctx context.Context, domainID string, recordID int64, in updateRecordInput) (*dnsRecord, error) {
+	path, err := recordPath(domainID, recordID)
+	if err != nil {
+		return nil, err
+	}
 	var r envelope[dnsRecord]
-	if err := c.do(ctx, http.MethodPatch, recordPath(domainID, recordID), nil, in, &r); err != nil {
+	if err := c.do(ctx, http.MethodPatch, path, nil, in, &r); err != nil {
 		return nil, err
 	}
 	return &r.Data, nil
@@ -244,7 +258,11 @@ func (c *client) updateDNSRecord(ctx context.Context, domainID string, recordID 
 
 // deleteDNSRecord deletes a record (DELETE /me/domains/{id}/dns-records/{record-id}).
 func (c *client) deleteDNSRecord(ctx context.Context, domainID string, recordID int64) error {
-	return c.do(ctx, http.MethodDelete, recordPath(domainID, recordID), nil, nil, nil)
+	path, err := recordPath(domainID, recordID)
+	if err != nil {
+		return err
+	}
+	return c.do(ctx, http.MethodDelete, path, nil, nil, nil)
 }
 
 // meta returns the pagination information, or the zero value if the response had none.
@@ -255,14 +273,25 @@ func (e *envelope[T]) meta() pageMeta {
 	return *e.Meta
 }
 
+// domainIDPattern is the shape of a domain ID issued by the API.
+var domainIDPattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
+
 // recordsPath returns the path elements of the record collection of a domain.
-// A domain ID is issued by the API (alphanumeric), and PathEscape is only a
-// safeguard.
-func recordsPath(domainID string) []string {
-	return []string{"me", "domains", url.PathEscape(domainID), "dns-records"}
+// JoinPath cleans its elements, so an empty, "." or ".." element would reach a
+// different endpoint. A domain ID that does not look like one issued by the
+// API is therefore an error, and the API is not called.
+func recordsPath(domainID string) ([]string, error) {
+	if !domainIDPattern.MatchString(domainID) {
+		return nil, fmt.Errorf("invalid domain ID %q", domainID)
+	}
+	return []string{"me", "domains", url.PathEscape(domainID), "dns-records"}, nil
 }
 
 // recordPath returns the path elements of a single record.
-func recordPath(domainID string, recordID int64) []string {
-	return append(recordsPath(domainID), strconv.FormatInt(recordID, 10))
+func recordPath(domainID string, recordID int64) ([]string, error) {
+	p, err := recordsPath(domainID)
+	if err != nil {
+		return nil, err
+	}
+	return append(p, strconv.FormatInt(recordID, 10)), nil
 }

@@ -37,14 +37,14 @@ func TestClientRequestShape(t *testing.T) {
 	c := newTestClient(t, srv)
 
 	pri := 20
-	rec, err := c.updateDNSRecord(context.Background(), "MU/1 2", 7, updateRecordInput{Priority: &pri})
+	rec, err := c.updateDNSRecord(context.Background(), "MU1", 7, updateRecordInput{Priority: &pri})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rec.ID != 7 || rec.Priority == nil || *rec.Priority != 20 {
 		t.Errorf("unexpected record: %+v", rec)
 	}
-	if got.method != http.MethodPatch || got.path != "/me/domains/MU%2F1%202/dns-records/7" {
+	if got.method != http.MethodPatch || got.path != "/me/domains/MU1/dns-records/7" {
 		t.Errorf("unexpected request line: %s %s", got.method, got.path)
 	}
 	if got.auth != "Bearer "+testToken || got.agent != userAgent() || got.accept != "application/json" || got.ctype != "application/json" {
@@ -160,5 +160,26 @@ func TestClientNoBody(t *testing.T) {
 	}
 	if contentType != "" || contentLength != 0 {
 		t.Errorf("a request without a body must not set Content-Type or a length: %q, %d", contentType, contentLength)
+	}
+}
+
+func TestClientInvalidDomainID(t *testing.T) {
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	c := newTestClient(t, srv)
+	for _, id := range []string{"", ".", "..", "MU/1", "MU 1", "MU1/../x"} {
+		if err := c.deleteDNSRecord(context.Background(), id, 1); err == nil {
+			t.Errorf("domain ID %q: expected an error", id)
+		}
+		if _, _, err := c.getDNSRecords(context.Background(), id, 0, 0); err == nil {
+			t.Errorf("domain ID %q: expected an error from getDNSRecords", id)
+		}
+	}
+	if called {
+		t.Error("the API must not be called with an invalid domain ID")
 	}
 }

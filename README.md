@@ -86,7 +86,8 @@ The API allows 1,000 authenticated requests per hour.
 - **Retries.** 429 is retried once for every method if `Retry-After` is 5 seconds or less. 5xx responses and connection errors
   are retried up to 3 times for GET and DELETE only; for these two failures POST and PATCH are not retried, to avoid duplicates.
   401 and 403 are not retried.
-- Error messages include the API's `code` and `message`. No logs are written.
+- 401 and 403 give a fixed error message. For other errors, the message includes the API's `code`, `message` and
+  `details`, and long texts are truncated. No logs are written.
 
 ## Testing
 

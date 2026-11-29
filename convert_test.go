@@ -4,18 +4,18 @@ import "testing"
 
 func TestRelativeName(t *testing.T) {
 	cases := []struct{ fqdn, want string }{
-		{"example.com.", "@"},
-		{"EXAMPLE.com.", "@"},
-		{"www.example.com.", "www"},
-		{"WWW.Example.com.", "WWW"},
-		{"a.b.example.com.", "a.b"},
-		{"*.example.com.", "*"},
-		{"_dmarc.example.com.", "_dmarc"},
-		{"xexample.invalid.", "xexample.invalid."},
+		{"example.invalid.", "@"},
+		{"EXAMPLE.invalid.", "@"},
+		{"www.example.invalid.", "www"},
+		{"WWW.Example.invalid.", "WWW"},
+		{"a.b.example.invalid.", "a.b"},
+		{"*.example.invalid.", "*"},
+		{"_dmarc.example.invalid.", "_dmarc"},
+		{"xexample.invalid.", "xexample.invalid."}, // no dot before the zone name: not in the zone
 		{"www.example.net.", "www.example.net."},
 	}
 	for _, c := range cases {
-		if got := relativeName(c.fqdn, "example.com."); got != c.want {
+		if got := relativeName(c.fqdn, "example.invalid."); got != c.want {
 			t.Errorf("relativeName(%q) = %q, want %q", c.fqdn, got, c.want)
 		}
 	}

@@ -199,8 +199,8 @@ func pageDone(n, got, total int) bool {
 	return n < pageSize
 }
 
-// apiError is an error whose text has the token removed. The original error
-// is available through Unwrap.
+// apiError is an error with a normalized message ("muumuu: <operation>: ..."),
+// built by wrap. The original error is available through Unwrap.
 type apiError struct {
 	msg string
 	err error
@@ -263,9 +263,10 @@ var userAgent = sync.OnceValue(func() string {
 })
 
 // buildUserAgent builds the User-Agent value from the build information of the
-// running binary. The version is taken from the dependency on this module, or
-// from the main module when this package is tested on its own. A missing or
-// "(devel)" version is omitted.
+// running binary. The version is taken from the dependency on this module (the
+// replacement if go.mod replaces it), or from the main module when this package
+// is tested on its own. A missing or "(devel)" version is omitted, which also
+// covers a replacement by a local path.
 func buildUserAgent(info *debug.BuildInfo, ok bool) string {
 	name := "libdns-muumuu"
 	if ok {
@@ -276,6 +277,9 @@ func buildUserAgent(info *debug.BuildInfo, ok bool) string {
 		for _, d := range info.Deps {
 			if d.Path == modulePath {
 				version = d.Version
+				if d.Replace != nil {
+					version = d.Replace.Version
+				}
 				break
 			}
 		}
