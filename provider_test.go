@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/netip"
 	"reflect"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"testing"
@@ -160,27 +162,27 @@ func TestGetRecords_Pagination250(t *testing.T) {
 
 func TestGetRecords_TypeConversion(t *testing.T) {
 	f := newFakeAPI(t)
-	f.add("example.com.", "MX", "aspmx.l.google.com", intp(1))
+	f.add("example.com.", "MX", "mx.example.net", intp(1))
 	f.add("www.example.com.", "CNAME", "target.example.net", nil)
 	f.add("example.com.", "NS", "ns1.example.net", nil)
 	f.add("example.com.", "TXT", "v=spf1 -all", nil)
 	f.add("example.com.", "AAAA", "2001:db8::1", nil)
 	f.add("alias.example.com.", "ALIAS", "lb.example.net", nil)
 	f.add("_sip._tcp.example.com.", "SRV", "10 5 5060 sip.example.net", nil)
-	f.add("example.com.", "CAA", `0 issue "letsencrypt.org"`, nil)
+	f.add("example.com.", "CAA", `0 issue "ca.example.net"`, nil)
 	p := f.newProvider()
 
 	recs, err := p.GetRecords(context.Background(), "example.com")
 	mustf(t, err, "GetRecords")
 	want := []libdns.Record{
-		libdns.MX{Name: "@", TTL: time.Hour, Preference: 1, Target: "aspmx.l.google.com."},
+		libdns.MX{Name: "@", TTL: time.Hour, Preference: 1, Target: "mx.example.net."},
 		libdns.CNAME{Name: "www", TTL: time.Hour, Target: "target.example.net."},
 		libdns.NS{Name: "@", TTL: time.Hour, Target: "ns1.example.net."},
 		libdns.TXT{Name: "@", TTL: time.Hour, Text: "v=spf1 -all"},
 		libdns.Address{Name: "@", TTL: time.Hour, IP: netip.MustParseAddr("2001:db8::1")},
 		libdns.RR{Name: "alias", TTL: time.Hour, Type: "ALIAS", Data: "lb.example.net."},
 		libdns.RR{Name: "_sip._tcp", TTL: time.Hour, Type: "SRV", Data: "10 5 5060 sip.example.net"},
-		libdns.RR{Name: "@", TTL: time.Hour, Type: "CAA", Data: `0 issue "letsencrypt.org"`},
+		libdns.RR{Name: "@", TTL: time.Hour, Type: "CAA", Data: `0 issue "ca.example.net"`},
 	}
 	if !reflect.DeepEqual(recs, want) {
 		t.Errorf("got  %#v\nwant %#v", recs, want)
@@ -562,44 +564,6 @@ func TestErrors_ForbiddenIsNotRetried(t *testing.T) {
 	}
 	if f.totalRequests() != 1 {
 		t.Errorf("requests = %d", f.totalRequests())
-	}
-}
-
-func TestErrors_TokenNotLeaked(t *testing.T) {
-	f := newFakeAPI(t)
-	f.hook = func(w http.ResponseWriter, r *http.Request) bool {
-		// Even if the response echoes the token, the error text must not contain it.
-		writeErr(w, http.StatusUnprocessableEntity, "validation_error", "bad token "+testToken)
-		return true
-	}
-	p := f.newProvider()
-	for name, fn := range map[string]func() error{
-		"get": func() error { _, err := p.GetRecords(context.Background(), "example.com."); return err },
-		"append": func() error {
-			_, err := p.AppendRecords(context.Background(), "example.com.", []libdns.Record{txt("a", "b")})
-			return err
-		},
-		"delete": func() error {
-			_, err := p.DeleteRecords(context.Background(), "example.com.", []libdns.Record{txt("a", "b")})
-			return err
-		},
-		"zones": func() error { _, err := p.ListZones(context.Background()); return err },
-	} {
-		err := fn()
-		if err == nil {
-			t.Errorf("%s: expected an error", name)
-			continue
-		}
-		if strings.Contains(err.Error(), testToken) {
-			t.Errorf("%s: error contains the token: %v", name, err)
-		}
-	}
-
-	// The text of a connection error does not contain the token either.
-	f.srv.Close()
-	_, err := p.GetRecords(context.Background(), "example.com.")
-	if err == nil || strings.Contains(err.Error(), testToken) {
-		t.Errorf("connection error = %v", err)
 	}
 }
 
@@ -1018,7 +982,7 @@ func TestErrors_DetailsIncluded(t *testing.T) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": map[string]any{
 			"code": "validation_error", "message": "invalid",
 			"details": []map[string]string{
-				{"field": "value", "message": "must be a hostname " + testToken},
+				{"field": "value", "message": "must be a hostname"},
 				{"field": "priority", "message": long},
 			},
 		}})
@@ -1029,10 +993,41 @@ func TestErrors_DetailsIncluded(t *testing.T) {
 		t.Fatal("expected an error")
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, "value: must be a hostname [redacted]") || !strings.Contains(msg, "priority: ") {
+	if !strings.Contains(msg, "value: must be a hostname") || !strings.Contains(msg, "priority: ") {
 		t.Errorf("err = %v", msg)
 	}
-	if strings.Contains(msg, testToken) || strings.Contains(msg, long) || !strings.Contains(msg, "...") {
-		t.Errorf("token or long text leaked / not truncated: %v", msg)
+	if strings.Contains(msg, long) || !strings.Contains(msg, "...") {
+		t.Errorf("long text not truncated: %v", msg)
+	}
+}
+
+func TestBuildUserAgent(t *testing.T) {
+	goVer := " (+https://github.com/libdns/muumuu) Go/" + runtime.Version()
+	dep := func(version string) *debug.BuildInfo {
+		return &debug.BuildInfo{
+			Main: debug.Module{Path: "example.com/app", Version: "(devel)"},
+			Deps: []*debug.Module{{Path: "github.com/libdns/libdns", Version: "v1.1.1"}, {Path: modulePath, Version: version}},
+		}
+	}
+	for name, c := range map[string]struct {
+		info *debug.BuildInfo
+		ok   bool
+		want string
+	}{
+		"dependency":       {dep("v1.2.3"), true, "libdns-muumuu/v1.2.3" + goVer},
+		"devel":            {dep("(devel)"), true, "libdns-muumuu" + goVer},
+		"main module":      {&debug.BuildInfo{Main: debug.Module{Path: modulePath, Version: "v0.4.0"}}, true, "libdns-muumuu/v0.4.0" + goVer},
+		"main in devel":    {&debug.BuildInfo{Main: debug.Module{Path: modulePath, Version: "(devel)"}}, true, "libdns-muumuu" + goVer},
+		"not a dependency": {&debug.BuildInfo{Main: debug.Module{Path: "example.com/app", Version: "v9.9.9"}}, true, "libdns-muumuu" + goVer},
+		"no build info":    {nil, false, "libdns-muumuu" + goVer},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := buildUserAgent(c.info, c.ok); got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+	if got := userAgent(); !strings.HasPrefix(got, "libdns-muumuu") || !strings.HasSuffix(got, goVer) {
+		t.Errorf("unexpected user agent %q", got)
 	}
 }

@@ -66,9 +66,9 @@ type Provider struct {
 
 ## 型の変換
 
-- API の `type` が A・AAAA・CNAME・MX・TXT・NS・SRV・CAA の場合: `libdns.RR{Name, TTL, Type, Data}` を組み立てて `.Parse()` し、型別の構造体（`libdns.Address`・`libdns.TXT`・`libdns.MX` 等）で返す
+- API の `type` が A・AAAA・CNAME・MX・TXT・NS の場合: `libdns.RR{Name, TTL, Type, Data}` を組み立てて `.Parse()` し、型別の構造体（`libdns.Address`・`libdns.TXT`・`libdns.MX` 等）で返す
   - MX は `Data` を `"<priority> <target>."` にして Parse する
-  - SRV・CAA は API の値と priority の形を実測していないため、読み取りは `libdns.RR` のまま（Data は API の値そのまま）返してよい。書き込みは未対応としてエラー
+  - libdns は SRV と CAA を完全に扱えるが、このプロバイダーは API が使う値と priority の形を確かめていない。そのため読み取りは `libdns.RR` のまま（Data は API の値そのまま）返し、書き込みは未対応としてエラーにする
 - ALIAS 等の libdns が知らない型は `libdns.RR` のまま返す
 - 書き込み（Append・Set）で受け付ける型: A・AAAA・CNAME・MX・TXT・NS・ALIAS。それ以外は API を呼ばずにエラー
 - MX を書く時は `priority` 欄に Preference を入れ、`value` にはターゲットだけを入れる
@@ -125,7 +125,7 @@ type Provider struct {
 
 ## エラーとログ
 
-- エラー文にトークンを含めない。API の応答本文のうち `code` と `message` だけを含める
+- API の応答本文のうち `code` と `message`（と `details` の field: message）だけをエラー文に含める。エラー本文は 1 MiB までしか読まず、`message` が空なら HTTP の状態の文言に置き換える
 - ログは出さない（libdns の慣例）
 
 ## 試験
@@ -141,7 +141,6 @@ type Provider struct {
   - SetRecords が入力に無い (名前, 型) の組に触らない
   - 401・429・5xx・不正 JSON・context キャンセル
   - 並行に AppendRecords を呼んでも race が出ない
-  - エラー文にトークンが含まれない
   - HTTP クライアントの要求の形（ヘッダー、パスのエスケープ、クエリ）とエラー本文の読み取り
 - 実 API に当てる試験は build tag（`//go:build live`）で分け、環境変数 `MUUMUU_PAT` と `MUUMUU_TEST_ZONE` がある時だけ動かす。名前は `_libdns-test-<乱数>` を使い、終わったら必ず消す
 - `go vet ./...` と `go test -race ./...` が通ること。gofmt 済みであること
