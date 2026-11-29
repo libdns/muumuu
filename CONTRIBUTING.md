@@ -33,7 +33,7 @@ go test -race ./...
 ```
 
 `-race` needs cgo, so use a Debian-based Go image if you run Go in a container (for example `golang:1.26`), not an Alpine one.
-CI runs the same three checks (see `.github/workflows/ci.yml`).
+CI runs the same three checks, plus `go vet -tags live ./...` to compile the live tests (see `.github/workflows/ci.yml`).
 
 ## Live tests
 
@@ -58,5 +58,5 @@ afford to touch, and never commit a token.
 - 依存は Go の標準ライブラリと `github.com/libdns/libdns` だけです。第三者のライブラリを足す前に相談してください。コミットの前に `go mod tidy` を実行します
 - コミットメッセージは Conventional Commits で、英語で書きます。ライセンスは MIT です
 - `README.md` と `README.ja.md`、`docs/spec.md` と `docs/spec.ja.md` は、必ず両方を同じ PR で直し、中身を一致させてください
-- PR の前に、`gofmt -l .`（何も出力しないこと）、`go vet ./...`、`go test -race ./...` を通してください。`-race` には cgo が要るので、コンテナでは Alpine ではなく Debian 系の Go のイメージを使います。CI も同じ 3 つを回します
+- PR の前に、`gofmt -l .`（何も出力しないこと）、`go vet ./...`、`go test -race ./...` を通してください。`-race` には cgo が要るので、コンテナでは Alpine ではなく Debian 系の Go のイメージを使います。CI も同じ 3 つに加え、live 試験のコードをコンパイルする `go vet -tags live ./...` を回します
 - live 試験は build tag `live` の先にあり、PAT を GitHub に置かないため CI では回しません。API に見える挙動を変えたときは、自分で実行して結果を PR に書いてください。`domains:read`・`dns:read`・`dns:write` を持つ PAT と、そのアカウントのドメインを用意し、`MUUMUU_PAT=... MUUMUU_TEST_ZONE=example.com go test -tags live -run TestLive ./...` で実行します。試験は `_libdns-test-<乱数>` のレコードを作り、必ず消します。トークンをコミットしないでください
