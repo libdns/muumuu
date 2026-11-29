@@ -1,7 +1,8 @@
 // Package muumuu implements a libdns provider for the Muumuu Domain API v2.
 //
 // It requires a Muumuu Domain personal access token (PAT) with the
-// permissions domains:read, dns:read and dns:write. PATs expire.
+// permissions domains:read, dns:read and dns:write. If the PAT has an expiry
+// date, replace it before it expires.
 //
 // The TTL of every Muumuu Domain DNS record is fixed at 3600 seconds. The TTL
 // of input records is ignored, and returned records carry the TTL the API
@@ -44,8 +45,8 @@ const (
 // safe for concurrent use; writes to the same zone are serialized.
 type Provider struct {
 	// APIToken is a Muumuu Domain API v2 personal access token (PAT). It needs
-	// the permissions domains:read, dns:read and dns:write. A PAT has an
-	// expiry date, so replace it before it expires. The token is read on every
+	// the permissions domains:read, dns:read and dns:write. If the PAT has an
+	// expiry date, replace it before it expires. The token is read on every
 	// call. Every method returns an error without calling the API if it is empty.
 	APIToken string `json:"api_token,omitempty"`
 
