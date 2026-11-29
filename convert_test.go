@@ -11,7 +11,7 @@ func TestRelativeName(t *testing.T) {
 		{"a.b.example.com.", "a.b"},
 		{"*.example.com.", "*"},
 		{"_dmarc.example.com.", "_dmarc"},
-		{"xexample.com.", "xexample.com."},
+		{"xexample.invalid.", "xexample.invalid."},
 		{"www.example.net.", "www.example.net."},
 	}
 	for _, c := range cases {

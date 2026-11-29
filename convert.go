@@ -78,8 +78,11 @@ func libdnsData(r dnsRecord) string {
 }
 
 // toRecord converts an API record to a libdns record. A, AAAA, CNAME, MX, TXT
-// and NS are returned as typed structs. Types libdns does not handle (ALIAS,
-// SRV, CAA and so on) and values that fail to parse are returned as libdns.RR.
+// and NS are returned as typed structs. ALIAS is not known to libdns. libdns
+// does support SRV and CAA, but the shape of their API values has not been
+// verified, so they are returned as libdns.RR with the API value unchanged
+// (writing them is unsupported). Values that fail to parse are also returned
+// as libdns.RR.
 func toRecord(zone string, r dnsRecord) libdns.Record {
 	typ := strings.ToUpper(r.Type)
 	rr := libdns.RR{
