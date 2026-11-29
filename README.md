@@ -49,8 +49,8 @@ Create a personal access token (PAT) in the Muumuu Domain console with these per
 - `dns:read`
 - `dns:write`
 
-**PATs expire.** If requests start failing with an error saying the token is invalid, expired, or lacks permission,
-issue a new token and update the configuration.
+**If you set an expiry date on the PAT, replace it before it expires.** If requests start failing with an error saying
+the token is invalid, expired, or lacks permission, issue a new token and update the configuration.
 The API allows 1,000 authenticated requests per hour.
 
 ## Caveats
