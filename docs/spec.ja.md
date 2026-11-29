@@ -4,6 +4,8 @@
 
 ムームードメイン API v2 を使う libdns プロバイダー。Caddy のモジュール（別リポ `caddy-dns/muumuu`）から使う。
 
+英語版の [spec.md](spec.md) と中身は同じ。2 つをそろえて保つこと。
+
 ## 対象バージョン
 
 - Go 1.26（Caddy v2.11.9 の go.mod に合わせる）
@@ -40,7 +42,7 @@ type Provider struct {
 - `GET /me/domains/{id}/dns-records` は `page`・`page-size` でページングできる（`page-size=100` が通る）。`type`・`fqdn` で絞り込める。ただし `fqdn`・`type` の絞り込みは実測していないので使わない。1 ドメインのレコードは最大 200 件のため、`page-size=100` で全件を取っても 2 回で済む
 - レコードの形: `{"id":1234567,"fqdn":"_test.example.com.","type":"TXT","value":"v","ttl":3600,"priority":null}`
   - `fqdn` は末尾ドット付きの絶対名
-  - CNAME・ALIAS・NS・MX の値（ホスト名）は末尾ドット無しで返る（例: `aspmx.l.google.com`）
+  - CNAME・ALIAS・NS・MX の値（ホスト名）は末尾ドット無しで返る（例: `mx.example.net`）
   - MX の優先度は `priority` の欄。値に含まれない
   - TXT の値は引用符無しの生の文字列
 - `POST` は 201 で作成したレコードを返す。TTL は 3600 固定で返る

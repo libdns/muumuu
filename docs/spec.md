@@ -42,7 +42,7 @@ type Provider struct {
 - `GET /me/domains/{id}/dns-records` can be paged with `page` and `page-size` (`page-size=100` works). It can be filtered by `type` and `fqdn`, but those filters have not been measured and are not used. A domain has at most 200 records, so fetching everything with `page-size=100` takes two requests
 - Shape of a record: `{"id":1234567,"fqdn":"_test.example.com.","type":"TXT","value":"v","ttl":3600,"priority":null}`
   - `fqdn` is an absolute name with a trailing dot
-  - The values (hostnames) of CNAME, ALIAS, NS and MX are returned without a trailing dot (for example `aspmx.l.google.com`)
+  - The values (hostnames) of CNAME, ALIAS, NS and MX are returned without a trailing dot (for example `mx.example.net`)
   - The MX priority is in the `priority` field. It is not part of the value
   - The value of a TXT record is the raw string without quotes
 - `POST` returns the created record with 201. The TTL is returned as a fixed 3600
