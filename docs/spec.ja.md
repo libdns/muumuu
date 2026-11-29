@@ -141,6 +141,6 @@ type Provider struct {
   - SetRecords が入力に無い (名前, 型) の組に触らない
   - 401・429・5xx・不正 JSON・context キャンセル
   - 並行に AppendRecords を呼んでも race が出ない
-  - HTTP クライアントの要求の形（ヘッダー、パスのエスケープ、クエリ）とエラー本文の読み取り
+  - HTTP クライアントの要求の形（ヘッダー、不正なドメイン ID を弾くこと、クエリ）とエラー本文の読み取り
 - 実 API に当てる試験は build tag（`//go:build live`）で分け、環境変数 `MUUMUU_PAT` と `MUUMUU_TEST_ZONE` がある時だけ動かす。名前は `_libdns-test-<乱数>` を使い、終わったら必ず消す
 - `go vet ./...` と `go test -race ./...` が通ること。gofmt 済みであること

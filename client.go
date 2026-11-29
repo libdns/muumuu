@@ -144,8 +144,9 @@ type envelope[T any] struct {
 
 // do sends a request to the base URL joined with the path elements elem and
 // decodes the JSON response into out. A nil out discards the body (for 204
-// responses). JoinPath treats the elements as already escaped, so the caller
-// passes elements escaped with url.PathEscape.
+// responses). JoinPath treats the elements as already escaped, so callers pass
+// only elements that need no escaping (fixed words, validated domain IDs and
+// record IDs).
 func (c *client) do(ctx context.Context, method string, elem []string, query url.Values, body, out any) error {
 	u := c.baseURL.JoinPath(elem...)
 	u.RawQuery = query.Encode()
@@ -284,7 +285,7 @@ func recordsPath(domainID string) ([]string, error) {
 	if !domainIDPattern.MatchString(domainID) {
 		return nil, fmt.Errorf("invalid domain ID %q", domainID)
 	}
-	return []string{"me", "domains", url.PathEscape(domainID), "dns-records"}, nil
+	return []string{"me", "domains", domainID, "dns-records"}, nil
 }
 
 // recordPath returns the path elements of a single record.

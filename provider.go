@@ -256,8 +256,9 @@ func isStatus(err error, status int) bool {
 const modulePath = "github.com/libdns/muumuu"
 
 // userAgent returns the User-Agent header sent to the API, in the conventional
-// form "libdns-muumuu/<version> (+<url>) Go/<go version>". The version is
-// omitted if it is unknown. It is determined only once.
+// form "libdns-muumuu/<version> (+<url>) Go/<go version>", without the "v"
+// and "go" prefixes (for example "libdns-muumuu/0.1.0 (+...) Go/1.26.0"). The
+// version is omitted if it is unknown. It is determined only once.
 var userAgent = sync.OnceValue(func() string {
 	return buildUserAgent(debug.ReadBuildInfo())
 })
@@ -284,8 +285,8 @@ func buildUserAgent(info *debug.BuildInfo, ok bool) string {
 			}
 		}
 		if version != "" && version != "(devel)" {
-			name += "/" + version
+			name += "/" + strings.TrimPrefix(version, "v")
 		}
 	}
-	return name + " (+https://github.com/libdns/muumuu) Go/" + runtime.Version()
+	return name + " (+https://github.com/libdns/muumuu) Go/" + strings.TrimPrefix(runtime.Version(), "go")
 }

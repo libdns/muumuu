@@ -143,6 +143,6 @@ type Provider struct {
   - SetRecords does not touch (name, type) pairs that are not in the input
   - 401, 429, 5xx, invalid JSON and context cancellation
   - Calling AppendRecords concurrently produces no race
-  - The request shape of the HTTP client (headers, path escaping, query) and the reading of error bodies
+  - The request shape of the HTTP client (headers, rejection of invalid domain IDs, query) and the reading of error bodies
 - Tests against the real API are separated with a build tag (`//go:build live`) and run only when the environment variables `MUUMUU_PAT` and `MUUMUU_TEST_ZONE` are set. They use names of the form `_libdns-test-<random>` and always remove them at the end
 - `go vet ./...` and `go test -race ./...` must pass, and the code must be gofmt-formatted
