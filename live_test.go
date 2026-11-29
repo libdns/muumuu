@@ -82,3 +82,70 @@ func TestLive(t *testing.T) {
 		t.Fatalf("records after set = %d, want 1", n)
 	}
 }
+
+// TestLivePatch checks the two SetRecords paths that rewrite an existing record
+// with PATCH against the real API: replacing a CNAME target, and changing only
+// the priority of an MX record. It uses names of the form
+// _libdns-test-<random>-cname and _libdns-test-<random>-mx and removes them at
+// the end.
+func TestLivePatch(t *testing.T) {
+	token, zone := os.Getenv("MUUMUU_PAT"), os.Getenv("MUUMUU_TEST_ZONE")
+	if token == "" || zone == "" {
+		t.Skip("MUUMUU_PAT and MUUMUU_TEST_ZONE are required")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	p := &Provider{APIToken: token}
+
+	buf := make([]byte, 4)
+	if _, err := rand.Read(buf); err != nil {
+		t.Fatal(err)
+	}
+	base := "_libdns-test-" + hex.EncodeToString(buf)
+	cname, mx := base+"-cname", base+"-mx"
+
+	t.Cleanup(func() {
+		for _, r := range []libdns.Record{libdns.RR{Name: cname, Type: "CNAME"}, libdns.RR{Name: mx, Type: "MX"}} {
+			if _, err := p.DeleteRecords(context.Background(), zone, []libdns.Record{r}); err != nil {
+				t.Errorf("cleanup failed (remove %s manually): %v", r.RR().Name, err)
+			}
+		}
+	})
+
+	// find returns the records with the given name and type.
+	find := func(name, typ string) []libdns.RR {
+		recs, err := p.GetRecords(ctx, zone)
+		if err != nil {
+			t.Fatalf("GetRecords: %v", err)
+		}
+		var out []libdns.RR
+		for _, r := range recs {
+			if rr := r.RR(); rr.Name == name && rr.Type == typ {
+				out = append(out, rr)
+			}
+		}
+		return out
+	}
+
+	// CNAME: create, then replace the target.
+	if _, err := p.SetRecords(ctx, zone, []libdns.Record{libdns.CNAME{Name: cname, Target: "a.example.net."}}); err != nil {
+		t.Fatalf("SetRecords (CNAME create): %v", err)
+	}
+	if _, err := p.SetRecords(ctx, zone, []libdns.Record{libdns.CNAME{Name: cname, Target: "b.example.net."}}); err != nil {
+		t.Fatalf("SetRecords (CNAME replace): %v", err)
+	}
+	if got := find(cname, "CNAME"); len(got) != 1 || got[0].Data != "b.example.net." {
+		t.Fatalf("CNAME after replace = %+v, want one record pointing to b.example.net.", got)
+	}
+
+	// MX: create, then change only the priority.
+	if _, err := p.SetRecords(ctx, zone, []libdns.Record{libdns.MX{Name: mx, Preference: 10, Target: "mx.example.net."}}); err != nil {
+		t.Fatalf("SetRecords (MX create): %v", err)
+	}
+	if _, err := p.SetRecords(ctx, zone, []libdns.Record{libdns.MX{Name: mx, Preference: 20, Target: "mx.example.net."}}); err != nil {
+		t.Fatalf("SetRecords (MX priority): %v", err)
+	}
+	if got := find(mx, "MX"); len(got) != 1 || got[0].Data != "20 mx.example.net." {
+		t.Fatalf("MX after priority change = %+v, want one record \"20 mx.example.net.\"", got)
+	}
+}
