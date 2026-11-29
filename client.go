@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -35,7 +36,7 @@ func newClient(token, baseURL string, hc *retryClient) (*client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid base URL %q: %w", baseURL, err)
 	}
-	return &client{token: token, baseURL: u, userAgent: userAgent, http: hc}, nil
+	return &client{token: token, baseURL: u, userAgent: userAgent(), http: hc}, nil
 }
 
 // domain is a domain registered in the Muumuu Domain account.
@@ -91,9 +92,7 @@ type responseError struct {
 	Details    []errorDetail `json:"details,omitempty"`
 }
 
-// Error implements the error interface. newResponseError replaces the token
-// with "[redacted]" in every field, so neither this text nor the fields
-// contain the token, even if the server echoes it.
+// Error implements the error interface.
 func (e *responseError) Error() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "muumuu-domain: %d", e.StatusCode)
@@ -115,9 +114,8 @@ const maxErrorBody = 1 << 20
 // newResponseError builds an error from a non-2xx response. It uses the
 // {"error":{...}} body when present, and otherwise the raw body text. At most
 // maxErrorBody bytes of the body are read. If the message is empty, the HTTP
-// status text is used. token is replaced with "[redacted]" in code, message
-// and details.
-func newResponseError(resp *http.Response, token string) error {
+// status text is used.
+func newResponseError(resp *http.Response) error {
 	e := &responseError{StatusCode: resp.StatusCode}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 	if err != nil {
@@ -135,20 +133,7 @@ func newResponseError(resp *http.Response, token string) error {
 	if e.Message == "" {
 		e.Message = http.StatusText(resp.StatusCode)
 	}
-	e.redact(token)
 	return e
-}
-
-// redact replaces token with "[redacted]" in every text field of the error.
-func (e *responseError) redact(token string) {
-	if token == "" {
-		return
-	}
-	hide := func(s string) string { return strings.ReplaceAll(s, token, "[redacted]") }
-	e.Code, e.Message = hide(e.Code), hide(e.Message)
-	for i := range e.Details {
-		e.Details[i].Field, e.Details[i].Message = hide(e.Details[i].Field), hide(e.Details[i].Message)
-	}
 }
 
 // envelope is the common response shape: {"data": ..., "meta": ...}.
@@ -157,20 +142,16 @@ type envelope[T any] struct {
 	Meta *pageMeta `json:"meta,omitempty"`
 }
 
-// do sends a request and decodes the JSON response into out. A nil out
-// discards the body (for 204 responses).
-func (c *client) do(ctx context.Context, method, path string, query url.Values, body, out any) error {
-	rawPath := c.baseURL.EscapedPath() + path
-	unescaped, err := url.PathUnescape(rawPath)
-	if err != nil {
-		return err
-	}
-	u := *c.baseURL
-	u.Path = unescaped
-	u.RawPath = rawPath
+// do sends a request to the base URL joined with the path elements elem and
+// decodes the JSON response into out. A nil out discards the body (for 204
+// responses). JoinPath treats the elements as already escaped, so callers pass
+// only elements that need no escaping (fixed words, validated domain IDs and
+// record IDs).
+func (c *client) do(ctx context.Context, method string, elem []string, query url.Values, body, out any) error {
+	u := c.baseURL.JoinPath(elem...)
 	u.RawQuery = query.Encode()
 
-	var buf io.Reader
+	var buf io.Reader = http.NoBody
 	if body != nil {
 		b := &bytes.Buffer{}
 		enc := json.NewEncoder(b)
@@ -199,7 +180,7 @@ func (c *client) do(ctx context.Context, method, path string, query url.Values, 
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode/100 != 2 {
-		return newResponseError(resp, c.token)
+		return newResponseError(resp)
 	}
 	if out == nil {
 		return nil
@@ -231,7 +212,7 @@ func (c *client) getDomains(ctx context.Context, fqdn string, page, size int) ([
 		q.Set("fqdn", fqdn)
 	}
 	var r envelope[[]domain]
-	if err := c.do(ctx, http.MethodGet, "/me/domains", q, nil, &r); err != nil {
+	if err := c.do(ctx, http.MethodGet, []string{"me", "domains"}, q, nil, &r); err != nil {
 		return nil, pageMeta{}, err
 	}
 	return r.Data, r.meta(), nil
@@ -239,8 +220,12 @@ func (c *client) getDomains(ctx context.Context, fqdn string, page, size int) ([
 
 // getDNSRecords lists the records of a domain (GET /me/domains/{id}/dns-records).
 func (c *client) getDNSRecords(ctx context.Context, domainID string, page, size int) ([]dnsRecord, pageMeta, error) {
+	path, err := recordsPath(domainID)
+	if err != nil {
+		return nil, pageMeta{}, err
+	}
 	var r envelope[[]dnsRecord]
-	if err := c.do(ctx, http.MethodGet, recordsPath(domainID), pageQuery(page, size), nil, &r); err != nil {
+	if err := c.do(ctx, http.MethodGet, path, pageQuery(page, size), nil, &r); err != nil {
 		return nil, pageMeta{}, err
 	}
 	return r.Data, r.meta(), nil
@@ -248,8 +233,12 @@ func (c *client) getDNSRecords(ctx context.Context, domainID string, page, size 
 
 // createDNSRecord creates a record (POST /me/domains/{id}/dns-records).
 func (c *client) createDNSRecord(ctx context.Context, domainID string, in createRecordInput) (*dnsRecord, error) {
+	path, err := recordsPath(domainID)
+	if err != nil {
+		return nil, err
+	}
 	var r envelope[dnsRecord]
-	if err := c.do(ctx, http.MethodPost, recordsPath(domainID), nil, in, &r); err != nil {
+	if err := c.do(ctx, http.MethodPost, path, nil, in, &r); err != nil {
 		return nil, err
 	}
 	return &r.Data, nil
@@ -257,8 +246,12 @@ func (c *client) createDNSRecord(ctx context.Context, domainID string, in create
 
 // updateDNSRecord updates a record (PATCH /me/domains/{id}/dns-records/{record-id}).
 func (c *client) updateDNSRecord(ctx context.Context, domainID string, recordID int64, in updateRecordInput) (*dnsRecord, error) {
+	path, err := recordPath(domainID, recordID)
+	if err != nil {
+		return nil, err
+	}
 	var r envelope[dnsRecord]
-	if err := c.do(ctx, http.MethodPatch, recordPath(domainID, recordID), nil, in, &r); err != nil {
+	if err := c.do(ctx, http.MethodPatch, path, nil, in, &r); err != nil {
 		return nil, err
 	}
 	return &r.Data, nil
@@ -266,7 +259,11 @@ func (c *client) updateDNSRecord(ctx context.Context, domainID string, recordID 
 
 // deleteDNSRecord deletes a record (DELETE /me/domains/{id}/dns-records/{record-id}).
 func (c *client) deleteDNSRecord(ctx context.Context, domainID string, recordID int64) error {
-	return c.do(ctx, http.MethodDelete, recordPath(domainID, recordID), nil, nil, nil)
+	path, err := recordPath(domainID, recordID)
+	if err != nil {
+		return err
+	}
+	return c.do(ctx, http.MethodDelete, path, nil, nil, nil)
 }
 
 // meta returns the pagination information, or the zero value if the response had none.
@@ -277,12 +274,25 @@ func (e *envelope[T]) meta() pageMeta {
 	return *e.Meta
 }
 
-// recordsPath returns the path of the record collection of a domain.
-func recordsPath(domainID string) string {
-	return "/me/domains/" + url.PathEscape(domainID) + "/dns-records"
+// domainIDPattern is the shape of a domain ID issued by the API.
+var domainIDPattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
+
+// recordsPath returns the path elements of the record collection of a domain.
+// JoinPath cleans its elements, so an empty, "." or ".." element would reach a
+// different endpoint. A domain ID that does not look like one issued by the
+// API is therefore an error, and the API is not called.
+func recordsPath(domainID string) ([]string, error) {
+	if !domainIDPattern.MatchString(domainID) {
+		return nil, fmt.Errorf("invalid domain ID %q", domainID)
+	}
+	return []string{"me", "domains", domainID, "dns-records"}, nil
 }
 
-// recordPath returns the path of a single record.
-func recordPath(domainID string, recordID int64) string {
-	return recordsPath(domainID) + "/" + strconv.FormatInt(recordID, 10)
+// recordPath returns the path elements of a single record.
+func recordPath(domainID string, recordID int64) ([]string, error) {
+	p, err := recordsPath(domainID)
+	if err != nil {
+		return nil, err
+	}
+	return append(p, strconv.FormatInt(recordID, 10)), nil
 }

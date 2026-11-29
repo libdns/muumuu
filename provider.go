@@ -13,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -21,9 +23,6 @@ import (
 )
 
 const (
-	// userAgent is the User-Agent header sent to the API.
-	userAgent = "libdns-muumuu"
-
 	// httpTimeout is the timeout of a single HTTP request.
 	// An earlier context deadline takes precedence.
 	httpTimeout = 30 * time.Second
@@ -200,8 +199,8 @@ func pageDone(n, got, total int) bool {
 	return n < pageSize
 }
 
-// apiError is an error whose text has the token removed. The original error
-// is available through Unwrap.
+// apiError is an error with a normalized message ("muumuu: <operation>: ..."),
+// built by wrap. The original error is available through Unwrap.
 type apiError struct {
 	msg string
 	err error
@@ -221,9 +220,8 @@ func truncate(s string) string {
 	return s
 }
 
-// wrap wraps an error from an API call into a form that never contains the
-// token. Of the response body, only code, message and details (field: message)
-// are included in the error text.
+// wrap wraps an error from an API call. Of the response body, only code,
+// message and details (field: message) are included in the error text.
 func (p *Provider) wrap(op string, err error) error {
 	if err == nil {
 		return nil
@@ -245,9 +243,6 @@ func (p *Provider) wrap(op string, err error) error {
 	default:
 		detail = err.Error()
 	}
-	if p.APIToken != "" {
-		detail = strings.ReplaceAll(detail, p.APIToken, "[redacted]")
-	}
 	return &apiError{msg: fmt.Sprintf("muumuu: %s: %s", op, detail), err: err}
 }
 
@@ -255,4 +250,43 @@ func (p *Provider) wrap(op string, err error) error {
 func isStatus(err error, status int) bool {
 	var apiErr *responseError
 	return errors.As(err, &apiErr) && apiErr.StatusCode == status
+}
+
+// modulePath is the module path of this package.
+const modulePath = "github.com/libdns/muumuu"
+
+// userAgent returns the User-Agent header sent to the API, in the conventional
+// form "libdns-muumuu/<version> (+<url>) Go/<go version>", without the "v"
+// and "go" prefixes (for example "libdns-muumuu/0.1.0 (+...) Go/1.26.0"). The
+// version is omitted if it is unknown. It is determined only once.
+var userAgent = sync.OnceValue(func() string {
+	return buildUserAgent(debug.ReadBuildInfo())
+})
+
+// buildUserAgent builds the User-Agent value from the build information of the
+// running binary. The version is taken from the dependency on this module (the
+// replacement if go.mod replaces it), or from the main module when this package
+// is tested on its own. A missing or "(devel)" version is omitted, which also
+// covers a replacement by a local path.
+func buildUserAgent(info *debug.BuildInfo, ok bool) string {
+	name := "libdns-muumuu"
+	if ok {
+		version := ""
+		if info.Main.Path == modulePath {
+			version = info.Main.Version
+		}
+		for _, d := range info.Deps {
+			if d.Path == modulePath {
+				version = d.Version
+				if d.Replace != nil {
+					version = d.Replace.Version
+				}
+				break
+			}
+		}
+		if version != "" && version != "(devel)" {
+			name += "/" + strings.TrimPrefix(version, "v")
+		}
+	}
+	return name + " (+https://github.com/libdns/muumuu) Go/" + strings.TrimPrefix(runtime.Version(), "go")
 }

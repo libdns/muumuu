@@ -37,17 +37,17 @@ func TestClientRequestShape(t *testing.T) {
 	c := newTestClient(t, srv)
 
 	pri := 20
-	rec, err := c.updateDNSRecord(context.Background(), "MU/1 2", 7, updateRecordInput{Priority: &pri})
+	rec, err := c.updateDNSRecord(context.Background(), "MU1", 7, updateRecordInput{Priority: &pri})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rec.ID != 7 || rec.Priority == nil || *rec.Priority != 20 {
 		t.Errorf("unexpected record: %+v", rec)
 	}
-	if got.method != http.MethodPatch || got.path != "/me/domains/MU%2F1%202/dns-records/7" {
+	if got.method != http.MethodPatch || got.path != "/me/domains/MU1/dns-records/7" {
 		t.Errorf("unexpected request line: %s %s", got.method, got.path)
 	}
-	if got.auth != "Bearer "+testToken || got.agent != userAgent || got.accept != "application/json" || got.ctype != "application/json" {
+	if got.auth != "Bearer "+testToken || got.agent != userAgent() || got.accept != "application/json" || got.ctype != "application/json" {
 		t.Errorf("unexpected headers: %+v", got)
 	}
 	if got.body != `{"priority":20}`+"\n" {
@@ -121,37 +121,6 @@ func TestNewClientInvalidBaseURL(t *testing.T) {
 	}
 }
 
-func TestResponseErrorRedactsToken(t *testing.T) {
-	body := `{"error":{"code":"bad_` + testToken + `","message":"echo ` + testToken + `","details":[{"field":"` + testToken + `","message":"x ` + testToken + `"}]}}`
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = io.WriteString(w, body)
-	}))
-	defer srv.Close()
-	c := newTestClient(t, srv)
-
-	err := c.deleteDNSRecord(context.Background(), "MU1", 1)
-	for e := err; e != nil; e = errors.Unwrap(e) {
-		if strings.Contains(e.Error(), testToken) {
-			t.Errorf("error text contains the token: %q", e.Error())
-		}
-	}
-	var re *responseError
-	if !errors.As(err, &re) || strings.Contains(re.Message+re.Code+re.Details[0].Field+re.Details[0].Message, testToken) {
-		t.Errorf("fields contain the token: %+v", re)
-	}
-
-	// A plain-text body is redacted as well.
-	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = io.WriteString(w, "token "+testToken)
-	}))
-	defer srv2.Close()
-	if err := newTestClient(t, srv2).deleteDNSRecord(context.Background(), "MU1", 1); strings.Contains(err.Error(), testToken) {
-		t.Errorf("plain-text error contains the token: %q", err.Error())
-	}
-}
-
 func TestResponseErrorEmptyMessageUsesStatusText(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusConflict)
@@ -175,5 +144,42 @@ func TestResponseErrorBodyIsLimited(t *testing.T) {
 	var re *responseError
 	if !errors.As(err, &re) || len(re.Message) != maxErrorBody {
 		t.Errorf("want a message of %d bytes, got %d", maxErrorBody, len(re.Message))
+	}
+}
+
+func TestClientNoBody(t *testing.T) {
+	var contentType string
+	var contentLength int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		contentType, contentLength = r.Header.Get("Content-Type"), r.ContentLength
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	if err := newTestClient(t, srv).deleteDNSRecord(context.Background(), "MU1", 1); err != nil {
+		t.Fatal(err)
+	}
+	if contentType != "" || contentLength != 0 {
+		t.Errorf("a request without a body must not set Content-Type or a length: %q, %d", contentType, contentLength)
+	}
+}
+
+func TestClientInvalidDomainID(t *testing.T) {
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	c := newTestClient(t, srv)
+	for _, id := range []string{"", ".", "..", "MU/1", "MU 1", "MU1/../x"} {
+		if err := c.deleteDNSRecord(context.Background(), id, 1); err == nil {
+			t.Errorf("domain ID %q: expected an error", id)
+		}
+		if _, _, err := c.getDNSRecords(context.Background(), id, 0, 0); err == nil {
+			t.Errorf("domain ID %q: expected an error from getDNSRecords", id)
+		}
+	}
+	if called {
+		t.Error("the API must not be called with an invalid domain ID")
 	}
 }

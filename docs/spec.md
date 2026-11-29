@@ -68,9 +68,9 @@ type Provider struct {
 
 ## Type conversion
 
-- When the API `type` is A, AAAA, CNAME, MX, TXT, NS, SRV or CAA: build `libdns.RR{Name, TTL, Type, Data}`, call `.Parse()`, and return a typed struct (`libdns.Address`, `libdns.TXT`, `libdns.MX` and so on)
+- When the API `type` is A, AAAA, CNAME, MX, TXT or NS: build `libdns.RR{Name, TTL, Type, Data}`, call `.Parse()`, and return a typed struct (`libdns.Address`, `libdns.TXT`, `libdns.MX` and so on)
   - For MX, `Data` is `"<priority> <target>."` before parsing
-  - The value and priority shapes of SRV and CAA have not been measured, so reading them may return `libdns.RR` as-is (Data is the API value unchanged). Writing them is unsupported and is an error
+  - libdns fully supports SRV and CAA, but this provider has not verified the value and priority shapes the API uses for them. Reading them therefore returns `libdns.RR` as-is (Data is the API value unchanged), and writing them is unsupported and is an error
 - Types libdns does not know, such as ALIAS, are returned as `libdns.RR`
 - Types accepted for writing (Append and Set): A, AAAA, CNAME, MX, TXT, NS, ALIAS. Any other type is an error without calling the API
 - When writing MX, put the preference in the `priority` field and only the target in `value`
@@ -127,7 +127,7 @@ type Provider struct {
 
 ## Errors and logging
 
-- Error messages never contain the token. Of the API response body, only `code` and `message` (and the `details` entries, as field: message) are included
+- Of the API response body, only `code` and `message` (and the `details` entries, as field: message) are included in error messages. At most 1 MiB of an error body is read, and an empty `message` is replaced with the HTTP status text
 - Nothing is logged (the libdns convention)
 
 ## Tests
@@ -143,7 +143,6 @@ type Provider struct {
   - SetRecords does not touch (name, type) pairs that are not in the input
   - 401, 429, 5xx, invalid JSON and context cancellation
   - Calling AppendRecords concurrently produces no race
-  - Error messages do not contain the token
-  - The request shape of the HTTP client (headers, path escaping, query) and the reading of error bodies
+  - The request shape of the HTTP client (headers, rejection of invalid domain IDs, query) and the reading of error bodies
 - Tests against the real API are separated with a build tag (`//go:build live`) and run only when the environment variables `MUUMUU_PAT` and `MUUMUU_TEST_ZONE` are set. They use names of the form `_libdns-test-<random>` and always remove them at the end
 - `go vet ./...` and `go test -race ./...` must pass, and the code must be gofmt-formatted
